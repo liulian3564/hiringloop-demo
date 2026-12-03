@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: hiringloop-v4
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: COSENS_API_KEY
+        sync: false
+      - key: COSENS_VIRTUAL_USER_ID
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        sync: false
