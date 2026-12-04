@@ -48,6 +48,16 @@ def application(environ, start_response):
         return respond('200 OK', action(path[5:], payload))
     except Exception as exc:
         message = str(exc)
+        # Preserve safe upstream diagnostics instead of losing them as 'Not Found'.
+        module = type(exc).__module__
+        provider = 'CoSens Memory' if module.startswith('cosens.memory') else ('CoSens RSI' if module.startswith('cosens.') else ('LLM' if module.startswith('openai') else None))
+        if provider:
+            details = [provider]
+            for attr, label in (('status', 'HTTP'), ('status_code', 'HTTP'), ('code', 'code'), ('request_id', 'request_id')):
+                value = getattr(exc, attr, None)
+                if isinstance(value, (str, int)) and value != '':
+                    details.append(f'{label}={str(value)[:200]}')
+            message = '[' + '; '.join(details) + '] ' + message
         for key in ('COSENS_API_KEY', 'LLM_API_KEY', 'OPENAI_API_KEY'):
             secret = os.getenv(key)
             if secret: message = message.replace(secret, '[REDACTED]')
