@@ -10,6 +10,11 @@ def action(name,p):
     mode=p.get('mode','offline'); job=p.get('job','ai'); mem=bool(p.get('memory')); rec=bool(p.get('recipe')); calibrated=bool(p.get('calibrated')); rid=p.get('recipe_id') if rec else None
     if job not in JOBS: raise ValueError('未知岗位')
     if name=='search':
+        if p.get('baseline') is True:
+            # A baseline must not inherit cloud memory, a Recipe, or later feedback.
+            result = live.live_search(job,False,None) if mode=='live' else {'result':engine.search(job,False,False,False),'trace':{'mode':'local heuristic; no SDK call'}}
+            result.setdefault('trace',{}).update(baseline=True, memory_used=False, recipe_used=False, jd=JOBS[job]['jd'])
+            return result
         if mode=='live' and rec and not rid: raise ValueError('尚未选择可用真实 Recipe')
         return live.live_search(job,mem,rid,revision={'approved':p['local_approved'],'source':'human-confirmed requirements; authoritative over older recalled text'} if p.get('local_approved') else None,recipe_version=p.get('recipe_version')) if mode=='live' else {'result':engine.search(job,mem,rec,calibrated),'trace':{'mode':'local heuristic; no SDK call'}}
     if name=='revise':
