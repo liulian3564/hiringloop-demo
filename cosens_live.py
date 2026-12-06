@@ -1,4 +1,4 @@
-"""Real SDK integration, pinned to documented 0.11.0. No mock fallback."""
+"""Real SDK integration, pinned to provider-supplied 0.11.1. No mock fallback."""
 import asyncio, os, json, hashlib, pathlib, tempfile, time
 from data import FACTS,JOBS,CANDIDATES
 
@@ -52,7 +52,7 @@ def config(region=None, timeout=60.0):
                 raise
 
     vu=os.getenv('COSENS_VIRTUAL_USER_ID')
-    return DiagnosticRSIClient(region=region or os.getenv('COSENS_REGION') or None, timeout=timeout, **({'virtual_user_id':vu} if vu else {}))
+    return DiagnosticRSIClient(region=region or os.getenv('COSENS_REGION') or 'US', timeout=timeout, **({'virtual_user_id':vu} if vu else {}))
 
 def mem_options():
     return {'virtual_user_id':os.environ['COSENS_VIRTUAL_USER_ID']} if os.getenv('COSENS_VIRTUAL_USER_ID') else {}
@@ -149,7 +149,7 @@ def live_interview(job,candidate,memory,recipe_id):
 def probe_regions():
     """Read-only connectivity check. Never create executions or return recipe data."""
     results = []
-    for region in ('CN', 'US', 'CN-dev'):
+    for region in ('US',):
         client = None
         try:
             client = config(region=region, timeout=15.0)
@@ -164,4 +164,4 @@ def probe_regions():
                             'request_id': getattr(exc, 'request_id', None)})
         finally:
             if client is not None: client.close()
-    return {'sdk': '0.11.0', 'checks': results}
+    return {'sdk': '0.11.1', 'checks': results}
