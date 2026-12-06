@@ -4,9 +4,55 @@ from data import FACTS,JOBS,CANDIDATES
 
 def config():
     if not os.getenv('COSENS_API_KEY'): raise RuntimeError('未配置 COSENS_API_KEY；未发起云端调用。')
-    from cosens.rsi import RSIClient
+    from cosens.rsi import CloudRSIClient
+    from urllib.parse import urlsplit
+
+    class DiagnosticRSIClient(CloudRSIClient):
+        """Keep response metadata discarded by SDK 0.10.1; never log credentials."""
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self._diagnostic = None
+            self._http.event_hooks['response'].append(self._capture_error)
+
+        def _capture_error(self, response):
+            if response.is_success:
+                return
+            response.read()
+            url = urlsplit(str(response.request.url))
+            details = {'endpoint': response.request.method + ' ' + url.scheme + '://' + url.netloc + url.path,
+                       'request_id': response.headers.get('x-request-id')}
+            try:
+                body = response.json()
+                if isinstance(body, dict):
+                    error = body.get('error')
+                    detail = body.get('detail')
+                    value = (error.get('message') if isinstance(error, dict) else None) or (detail.get('message') if isinstance(detail, dict) else detail) or body.get('message')
+                    if isinstance(value, str):
+                        details['detail'] = value[:800]
+            except ValueError:
+                details['detail'] = 'Non-JSON error response (' + response.headers.get('content-type', 'unknown')[:100] + ')'
+            for name, value in details.items():
+                if isinstance(value, str):
+                    for key in ('COSENS_API_KEY', 'LLM_API_KEY', 'OPENAI_API_KEY'):
+                        secret = os.getenv(key)
+                        if secret: value = value.replace(secret, '[REDACTED]')
+                    details[name] = value[:1000]
+            self._diagnostic = details
+
+        def _request(self, *args, **kwargs):
+            self._diagnostic = None
+            try:
+                return super()._request(*args, **kwargs)
+            except Exception as exc:
+                if self._diagnostic:
+                    d = self._diagnostic
+                    exc.request_id = d.get('request_id')
+                    extra = '; '.join(k + '=' + str(d[k]) for k in ('endpoint', 'detail') if d.get(k))
+                    exc.args = (str(exc) + '; ' + extra,)
+                raise
+
     vu=os.getenv('COSENS_VIRTUAL_USER_ID')
-    return RSIClient(**({'virtual_user_id':vu} if vu else {}))
+    return DiagnosticRSIClient(**({'virtual_user_id':vu} if vu else {}))
 
 def mem_options():
     return {'virtual_user_id':os.environ['COSENS_VIRTUAL_USER_ID']} if os.getenv('COSENS_VIRTUAL_USER_ID') else {}
