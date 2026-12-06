@@ -1,8 +1,8 @@
-"""Real SDK integration, pinned to documented 0.10.1. No mock fallback."""
+"""Real SDK integration, pinned to documented 0.11.0. No mock fallback."""
 import asyncio, os, json, hashlib, pathlib, tempfile, time
 from data import FACTS,JOBS,CANDIDATES
 
-def config():
+def config(region=None, timeout=60.0):
     if not os.getenv('COSENS_API_KEY'): raise RuntimeError('未配置 COSENS_API_KEY；未发起云端调用。')
     from cosens.rsi import CloudRSIClient
     from urllib.parse import urlsplit
@@ -52,13 +52,13 @@ def config():
                 raise
 
     vu=os.getenv('COSENS_VIRTUAL_USER_ID')
-    return DiagnosticRSIClient(**({'virtual_user_id':vu} if vu else {}))
+    return DiagnosticRSIClient(region=region or os.getenv('COSENS_REGION') or None, timeout=timeout, **({'virtual_user_id':vu} if vu else {}))
 
 def mem_options():
     return {'virtual_user_id':os.environ['COSENS_VIRTUAL_USER_ID']} if os.getenv('COSENS_VIRTUAL_USER_ID') else {}
 
 def ingest(source, text):
-    config()
+    if not os.getenv('COSENS_API_KEY'): raise RuntimeError('未配置 COSENS_API_KEY')
     from cosens.memory import memory_ingest
     key='hiringloop-'+hashlib.sha256((source+text).encode()).hexdigest()[:32]
     return asyncio.run(memory_ingest(content=f'[HiringLoop synthetic / {source}] {text}',request_key=key,**mem_options()))
@@ -67,11 +67,13 @@ def seed():
     return [{'source':x['id'],'response':ingest(x['id'],x['text'])} for x in FACTS]
 
 def memory_job(job_id):
-    config(); from cosens.memory import get_memory_job
+    if not os.getenv('COSENS_API_KEY'): raise RuntimeError('未配置 COSENS_API_KEY')
+    from cosens.memory import get_memory_job
     return asyncio.run(get_memory_job(job_id,**mem_options()))
 
 def recall(job):
-    config(); from cosens.memory import memory_recall
+    if not os.getenv('COSENS_API_KEY'): raise RuntimeError('未配置 COSENS_API_KEY')
+    from cosens.memory import memory_recall
     return asyncio.run(memory_recall(query=f'HiringLoop synthetic Nova AI {JOBS[job]["title"]} 已确认最新业务交付目标、岗位能力要求、面试反馈及其来源；区分旧需求与新需求。',token_budget=4000,**mem_options()))
 
 def execution_submit(job,feedback,approved,initial,final, previous_id=None, previous_version=None):
@@ -142,3 +144,24 @@ def live_search(job,memory,recipe_id,revision=None,recipe_version=None):
 def live_interview(job,candidate,memory,recipe_id):
     ctx,trace=context_for(job,memory,recipe_id); ctx['candidate']=next(c for c in CANDIDATES if c['id']==candidate); ctx['duration']=45
     return {'result':model_json('返回 questions 数组，每项含 topic,status,question,followup,criteria；生成45分钟面试方案。',ctx),'trace':trace}
+
+
+def probe_regions():
+    """Read-only connectivity check. Never create executions or return recipe data."""
+    results = []
+    for region in ('CN', 'US', 'CN-dev'):
+        client = None
+        try:
+            client = config(region=region, timeout=15.0)
+            client.recipe_list()
+            results.append({'region': region, 'ok': True})
+        except Exception as exc:
+            message = str(exc)
+            for key in ('COSENS_API_KEY', 'LLM_API_KEY', 'OPENAI_API_KEY'):
+                if os.getenv(key): message = message.replace(os.environ[key], '[REDACTED]')
+            results.append({'region': region, 'ok': False, 'error': message,
+                            'status': getattr(exc, 'status', None),
+                            'request_id': getattr(exc, 'request_id', None)})
+        finally:
+            if client is not None: client.close()
+    return {'sdk': '0.11.0', 'checks': results}

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from app import action, ROOT
 from data import JOBS, CANDIDATES, FACTS, OFFLINE_RECIPE
 
-ACTIONS = {'search', 'revise', 'calibrate', 'confirm', 'learn', 'status',
+ACTIONS = {'rsi_probe', 'search', 'revise', 'calibrate', 'confirm', 'learn', 'status',
            'recipe', 'clarify', 'recall', 'memory_job'}
 
 def application(environ, start_response):
@@ -45,6 +45,9 @@ def application(environ, start_response):
             raise ValueError('该演示仅支持产品经理岗位')
         if payload.get('mode') not in {'live', 'offline'}:
             raise ValueError('请选择真实 SDK 或离线演示模式')
+        if path == '/api/rsi_probe':
+            from cosens_live import probe_regions
+            return respond('200 OK', probe_regions())
         return respond('200 OK', action(path[5:], payload))
     except Exception as exc:
         message = str(exc)
